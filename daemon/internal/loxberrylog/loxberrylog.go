@@ -23,6 +23,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -43,14 +45,45 @@ const (
 	defaultLevel = LevelError
 )
 
-type pluginDBEntry struct {
-	Folder           string `json:"folder"`
-	LogLevel         *int   `json:"loglevel"`
-	LogLevelsEnabled *int   `json:"loglevels_enabled"`
+// flexInt nimmt eine Zahl als JSON-Zahl (7) ODER als String ("7") an.
+// LoxBerrys Perl-Code schreibt plugindatabase.json nicht typstabil - frueher
+// war hier *int, und schon EIN String-Wert (bei irgendeinem Plugin) liess
+// json.Unmarshal fuer die ganze Datei scheitern: der Daemon blieb dann
+// stillschweigend auf defaultLevel, ein in der UI gewaehltes "Debug" wirkte
+// nie (2026-11-25 beobachtet: weder SignalR-Trace noch obs:-Zeilen im Log).
+// Nicht interpretierbare Werte gelten als "nicht gesetzt" statt als Fehler.
+type flexInt struct {
+	set bool
+	v   int
 }
 
+func (f *flexInt) UnmarshalJSON(b []byte) error {
+	s := strings.Trim(strings.TrimSpace(string(b)), `"`)
+	if s == "" || s == "null" {
+		return nil
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		if fl, ferr := strconv.ParseFloat(s, 64); ferr == nil {
+			n, err = int(fl), nil
+		}
+	}
+	if err == nil {
+		f.set, f.v = true, n
+	}
+	return nil
+}
+
+type pluginDBEntry struct {
+	Folder           string  `json:"folder"`
+	LogLevel         flexInt `json:"loglevel"`
+	LogLevelsEnabled flexInt `json:"loglevels_enabled"`
+}
+
+// Plugins als RawMessage pro Eintrag: ein einzelner fremder, unerwartet
+// aufgebauter Eintrag darf das Einlesen des eigenen nicht verhindern.
 type pluginDatabase struct {
-	Plugins map[string]pluginDBEntry `json:"plugins"`
+	Plugins map[string]json.RawMessage `json:"plugins"`
 }
 
 // Watcher haelt das aktuell konfigurierte Log-Level fuer GENAU EIN Plugin
@@ -103,8 +136,9 @@ func (w *Watcher) refresh() {
 	if err := json.Unmarshal(data, &db); err != nil {
 		return
 	}
-	for _, entry := range db.Plugins {
-		if entry.Folder != w.folder {
+	for _, raw := range db.Plugins {
+		var entry pluginDBEntry
+		if json.Unmarshal(raw, &entry) != nil || entry.Folder != w.folder {
 			continue
 		}
 		// loglevels_enabled=0 (oder Feld fehlt) bedeutet: CUSTOM_LOGLEVELS
@@ -112,11 +146,11 @@ func (w *Watcher) refresh() {
 		// PluginDB.pm-Sentinel "-1" (siehe Package-Kommentar) - in beiden
 		// Faellen bleibt der sichere Default bestehen statt einen
 		// unsinnigen/negativen Wert zu uebernehmen.
-		if entry.LogLevelsEnabled != nil && *entry.LogLevelsEnabled == 0 {
+		if entry.LogLevelsEnabled.set && entry.LogLevelsEnabled.v == 0 {
 			return
 		}
-		if entry.LogLevel != nil && *entry.LogLevel >= LevelOff && *entry.LogLevel <= LevelDebug {
-			w.level.Store(int32(*entry.LogLevel))
+		if entry.LogLevel.set && entry.LogLevel.v >= LevelOff && entry.LogLevel.v <= LevelDebug {
+			w.level.Store(int32(entry.LogLevel.v))
 		}
 		return
 	}

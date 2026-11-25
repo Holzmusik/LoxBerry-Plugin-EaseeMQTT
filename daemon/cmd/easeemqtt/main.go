@@ -136,6 +136,7 @@ func main() {
 	// SignalR-Client (siehe easee.NewHub).
 	logLevel := loxberrylog.NewWatcher(loxberrylog.FolderFromConfigPath(cfgPath), "")
 	logLevel.Start(ctx.Done())
+	log.Printf("LoxBerry-Log-Level fuer dieses Plugin: %d (3=Fehler, 4=Warnung, 6=Info, 7=Debug) - Aenderungen wirken nach spaetestens 60 s", logLevel.Level())
 
 	chargerIDs := make([]string, 0, len(cfg.Easee.Chargers))
 	for _, ch := range cfg.Easee.Chargers {
