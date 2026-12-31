@@ -9,7 +9,9 @@ package config
 import (
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
+	"strconv"
 )
 
 // Charger ist ein einzelner, in der Web-UI ausgewaehlter Easee-Charger.
@@ -62,6 +64,56 @@ type MQTTConfig struct {
 	// Web-UI schickt beim Speichern immer die volle Auswahl mit, der Daemon
 	// selbst trifft keine eigene Annahme ueber "sinnvolle" IDs.
 	EnabledObservations []int `json:"enabled_observations"`
+
+	// MQTT ueber TLS (gleiches Konzept wie MiraiBase/abfallio): CA-Datei
+	// wird in der Web-UI hochgeladen (internal/mqtttls), Zertifikate werden
+	// immer geprueft. Port ist bei TLS der TLS-Port (setzt api.cgi).
+	TLS        bool   `json:"tls"`
+	CAFile     string `json:"tls_ca_file"`
+	Servername string `json:"tls_servername"`
+}
+
+// Broker liefert die paho-URL (tcp:// bzw. ssl://).
+func (m MQTTConfig) Broker() string {
+	scheme := "tcp"
+	if m.TLS {
+		scheme = "ssl"
+	}
+	return fmt.Sprintf("%s://%s", scheme, net.JoinHostPort(m.Host, strconv.Itoa(m.Port)))
+}
+
+// LoadMQTT liest nur den MQTT-Teil (fuer "easeemqtt mqtt-test": soll auch
+// funktionieren, bevor Easee-Zugangsdaten eingetragen sind).
+func LoadMQTT(path string) (*MQTTConfig, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("config.json konnte nicht gelesen werden (%s): %w", path, err)
+	}
+	var c Config
+	if err := json.Unmarshal(data, &c); err != nil {
+		return nil, fmt.Errorf("config.json ist kein gueltiges JSON (%s): %w", path, err)
+	}
+	if plain, ok := Decrypt(path, c.MQTT.Password); ok {
+		c.MQTT.Password = plain
+	}
+	c.MQTT.applyDefaults()
+	return &c.MQTT, nil
+}
+
+func (m *MQTTConfig) applyDefaults() {
+	if m.Port <= 0 || m.Port > 65535 {
+		if m.TLS {
+			m.Port = 8883
+		} else {
+			m.Port = 1883
+		}
+	}
+	if m.TopicPrefix == "" {
+		m.TopicPrefix = "easee/"
+	}
+	if m.ClientID == "" {
+		m.ClientID = "easeemqtt"
+	}
 }
 
 type Config struct {
@@ -106,14 +158,6 @@ func Load(path string) (*Config, error) {
 		d := DefaultDynamicCurrentIntervalS
 		c.Easee.DynamicCurrentIntervalS = &d
 	}
-	if c.MQTT.Port == 0 {
-		c.MQTT.Port = 1883
-	}
-	if c.MQTT.TopicPrefix == "" {
-		c.MQTT.TopicPrefix = "easee/"
-	}
-	if c.MQTT.ClientID == "" {
-		c.MQTT.ClientID = "easeemqtt"
-	}
+	c.MQTT.applyDefaults()
 	return &c, nil
 }

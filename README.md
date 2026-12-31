@@ -94,6 +94,7 @@ vom Go-Daemon direkt gelesen:
     "use_local_broker": true,
     "host": "", "port": 1883, "username": "", "password": "",
     "topic_prefix": "easee/", "client_id": "easeemqtt",
+    "tls": false, "tls_port": 8883, "tls_ca_file": "", "tls_servername": "",
     "enabled_observations": [31, 47, 48, 100, 103, 109, 110, 115, 116, 119, 120, 121, 124, 150, 182, 183, 184, 185, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 219, 250, 251]
   }
 }
@@ -120,6 +121,29 @@ Support-Anfrage, Backup ohne den Schlüssel), nicht vor jemandem mit vollem
 Zugriff auf den Config-Ordner selbst. Die Web-UI zeigt gespeicherte
 Passwörter nie im Klartext an - ein leer gelassenes Passwortfeld behält beim
 Speichern automatisch den bestehenden Wert.
+
+## MQTT über TLS
+
+Web-UI, Seite "MQTT", Karte "Verschlüsselung (TLS)" - gleiches Konzept wie
+MiraiBase, abfallio und froniusmqtt, ohne Terminal:
+
+- Schalter "MQTT über TLS", TLS-Port (Standard 8883). Gilt auch für den
+  lokalen LoxBerry-Broker; dessen Host und Zugangsdaten kommen weiter aus
+  `general.json`, der Port ist dann der TLS-Port.
+- Broker- bzw. CA-Zertifikat hochladen (.pem/.crt/.der). Es wird geprüft und
+  als `mqtt-ca.pem` im Config-Ordner abgelegt; beim Plugin-Update wird es
+  zusammen mit `config.json` und `secret.key` gesichert. Ohne Upload gelten
+  die öffentlichen Zertifizierungsstellen.
+- Zertifikate werden immer geprüft (kein Abschalten der Prüfung), mindestens
+  TLS 1.2. Ist das Zertifikat auf einen anderen Namen bzw. eine andere IP
+  ausgestellt als den eingetragenen Host (z.B. Host `localhost`), diesen als
+  "Zertifikatsname" eintragen.
+- "Verbindung testen" verbindet sich einmal mit den gespeicherten
+  Einstellungen und meldet Fehler als verständlichen Satz. Auf der
+  Kommandozeile: `easeemqtt mqtt-test <config.json>`.
+
+Schreibende Aufrufe von `api.cgi` verlangen den Header `X-Easeemqtt: 1`
+(Schutz gegen Cross-Site-Requests von fremden Webseiten).
 
 ## Web-UI
 
